@@ -1,0 +1,195 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  RESEARCHER
+  REVIEWER
+}
+
+enum SurveyStatus {
+  DRAFT
+  PUBLISHED
+}
+
+enum DocumentStatus {
+  READY
+  EMBEDDED
+}
+
+enum AnalysisStatus {
+  PENDING
+  RUNNING
+  HITL
+  APPROVED
+  REJECTED
+}
+
+enum Verdict {
+  TRUE
+  FALSE
+  UNCLEAR
+}
+
+model User {
+  id        String   @id @default(cuid())
+  name      String?
+  email     String?  @unique
+  role      Role     @default(RESEARCHER)
+  createdAt DateTime @default(now())
+  accounts  Account[]
+  sessions  Session[]
+  auditLogs AuditLog[] @relation("AuditActor")
+  analysisReviews AnalysisJob[] @relation("AnalysisReviewer")
+}
+
+model Account {
+  id                 String  @id @default(cuid())
+  userId             String
+  type               String
+  provider           String
+  providerAccountId  String
+  refresh_token      String? @db.Text
+  access_token       String? @db.Text
+  expires_at         Int?
+  token_type         String?
+  scope              String?
+  id_token           String? @db.Text
+  session_state      String?
+  user               User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+model Participant {
+  id               String    @id @default(cuid())
+  participantCode  String    @unique
+  consentVersion   String
+  consentAcceptedAt DateTime
+  withdrewAt       DateTime?
+  responses        SurveyResponse[]
+  optInContacts    OptInContact[]
+  analysisJobs     AnalysisJob[]
+}
+
+model OptInContact {
+  id          String   @id @default(cuid())
+  participant Participant @relation(fields: [participantId], references: [id], onDelete: Cascade)
+  participantId String
+  email       String
+  consentAt   DateTime @default(now())
+
+  @@unique([participantId])
+}
+
+model Survey {
+  id          String        @id @default(cuid())
+  slug        String        @unique
+  title       String
+  description String?
+  status      SurveyStatus  @default(DRAFT)
+  schemaJson  Json
+  createdBy   User?         @relation(fields: [createdById], references: [id])
+  createdById String?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  responses   SurveyResponse[]
+}
+
+model SurveyResponse {
+  id           String    @id @default(cuid())
+  participant  Participant @relation(fields: [participantId], references: [id], onDelete: Cascade)
+  participantId String
+  survey       Survey     @relation(fields: [surveyId], references: [id], onDelete: Cascade)
+  surveyId     String
+  answersJson  Json
+  submittedAt  DateTime   @default(now())
+}
+
+model Document {
+  id        String          @id @default(cuid())
+  title     String
+  sourceUrl String?
+  fileKey   String?
+  mime      String
+  status    DocumentStatus  @default(READY)
+  createdAt DateTime        @default(now())
+  chunks    Chunk[]
+}
+
+model Chunk {
+  id         String   @id @default(cuid())
+  document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  documentId String
+  text       String
+  embedding  Unsupported("vector")
+  position   Int
+}
+
+model Claim {
+  id        String   @id @default(cuid())
+  text      String
+  context   String?
+  createdBy User?    @relation(fields: [createdById], references: [id])
+  createdById String?
+  createdAt DateTime @default(now())
+  jobs      AnalysisJob[]
+}
+
+model AnalysisJob {
+  id            String         @id @default(cuid())
+  claim         Claim          @relation(fields: [claimId], references: [id], onDelete: Cascade)
+  claimId       String
+  participant   Participant?   @relation(fields: [participantId], references: [id])
+  participantId String?
+  status        AnalysisStatus @default(PENDING)
+  model         String
+  confidence    Float?
+  verdict       Verdict?
+  rationale     String?
+  evidenceJson  Json?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  reviewedBy    User?          @relation("AnalysisReviewer", fields: [reviewedById], references: [id])
+  reviewedById  String?
+  reviewedAt    DateTime?
+  reviewerNotes String?
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  actor     User?    @relation("AuditActor", fields: [actorId], references: [id])
+  actorId   String?
+  action    String
+  entity    String
+  entityId  String
+  diffJson  Json
+  createdAt DateTime @default(now())
+}
+
+model Setting {
+  key       String @id
+  valueJson Json
+}
